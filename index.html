@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Astro Dash: Neon Horizon</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #0b0e14 0%, #1a1f29 100%);
+            font-family: 'Orbitron', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #gameCanvas {
+            display: block;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .hud {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .score-board, .energy-board {
+            color: #fff;
+            font-size: 24px;
+            text-shadow: 0 0 10px #00d2ff;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px 20px;
+            border-radius: 10px;
+            border: 1px solid #00d2ff;
+        }
+
+        .energy-bar-container {
+            width: 200px;
+            height: 20px;
+            background: #333;
+            border: 1px solid #fff;
+            border-radius: 10px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+
+        #energy-fill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff00cc, #333399);
+            transition: width 0.1s;
+        }
+
+        #start-screen, #game-over-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: auto;
+            background: rgba(11, 14, 20, 0.95);
+            padding: 40px;
+            border: 2px solid #00d2ff;
+            border-radius: 15px;
+            box-shadow: 0 0 50px rgba(0, 210, 255, 0.5);
+            z-index: 10;
+        }
+
+        h1 {
+            color: #fff;
+            margin: 0 0 10px 0;
+            text-transform: uppercase;
+            letter-spacing: 5px;
+            font-size: 48px;
+            background: -webkit-linear-gradient(#fff, #00d2ff);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 10px #00d2ff);
+        }
+
+        h2 {
+            color: #ff3366;
+            font-size: 36px;
+            margin: 0 0 20px 0;
+            text-shadow: 0 0 10px #ff3366;
+        }
+
+        p {
+            color: #aaa;
+            margin-bottom: 30px;
+            line-height: 1.6;
+        }
+
+        .controls-info {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            text-align: left;
+            margin-bottom: 30px;
+            font-size: 14px;
+            color: #00d2ff;
+        }
+
+        .key {
+            display: inline-block;
+            background: #333;
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: #fff;
+            border: 1px solid #555;
+        }
+
+        button {
+            background: linear-gradient(45deg, #00d2ff, #007bff);
+            border: none;
+            padding: 15px 50px;
+            color: white;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 20px;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 50px;
+            transition: all 0.2s;
+            box-shadow: 0 0 20px rgba(0, 210, 255, 0.5);
+            text-transform: uppercase;
+        }
+
+        button:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 40px rgba(0, 210, 255, 0.8);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div class="hud">
+            <div class="score-board">SCORE: <span id="scoreVal">0</span></div>
+            <div class="energy-board">
+                DASH ENERGY
+                <div class="energy-bar-container">
+                    <div id="energy-fill"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="start-screen">
+        <h1>ASTRO DASH</h1>
+        <p>Neon Horizon Mission</p>
+        
+        <div class="controls-info">
+            <div><span class="key">SPACE</span> or <span class="key">↑</span></div><div>Jump / Double Jump</div>
+            <div><span class="key">↓</span></div><div>Slide / Fast Fall</div>
+            <div><span class="key">SHIFT</span> or <span class="key">Z</span></div><div>Dash (Break Obstacles)</div>
+        </div>
+
+        <button id="startBtn">START MISSION</button>
+    </div>
+
+    <div id="game-over-screen" class="hidden">
+        <h2>SYSTEM FAILURE</h2>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <button id="retryBtn">RETRY</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('scoreVal');
+        const finalScoreEl = document.getElementById('finalScore');
+        const energyFill = document.getElementById('energy-fill');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const startBtn = document.getElementById('startBtn');
+        const retryBtn = document.getElementById('retryBtn');
+
+        // Game State
+        let gameRunning = false;
+        let score = 0;
+        let frames = 0;
+        let speed = 6;
+        let animationId;
+        let gameSpeedMultiplier = 1;
+        
+        // Input State
+        const keys = {
+            jump: false,
+            slide: false,
+            dash: false
+        };
+
+        // Modes
+        const MODES = {
+            ROBOT: 'robot',
+            JETPACK: 'jetpack',
+            WAVE: 'wave'
+        };
+
+        // Resize Canvas
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- UTILS ---
+        function randomRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        // --- CLASSES ---
+
+        class Particle {
+            constructor(x, y, color, speedX, speedY, size, lifeDecay) {
+                this.x = x;
+                this.y = y;
+                this.size = size || Math.random() * 3 + 1;
+                this.speedX = speedX || Math.random() * 2 - 1;
+                this.speedY = speedY || Math.random() * 2 - 1;
+                this.color = color;
+                this.life = 1.0;
+                this.decay = lifeDecay || 0.03;
+            }
+            update() {
+                this.x += this.speedX;
+                this.y += this.speedY;
+                this.life -= this.decay;
+                if (this.size > 0.1) this.size -= 0.05;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        class Background {
+            constructor() {
+                this.stars = [];
+                this.mountains = [];
+                // Init Stars
+                for(let i=0; i<100; i++) {
+                    this.stars.push({
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height * 0.8,
+                        size: Math.random() * 2,
+                        speed: Math.random() * 0.5 + 0.1
+                    });
+                }
+                // Init Mountains
+                let x = 0;
+                while(x < canvas.width * 2) {
+                    let w = randomRange(100, 300);
+                    this.mountains.push({
+                        x: x,
+                        y: canvas.height - 50,
+                        width: w,
+                        height: randomRange(100, 300),
+                        color: `rgba(20, 30, 50, ${randomRange(0.5, 0.8)})`
+                    });
+                    x += w - 50;
+                }
+            }
+
+            update() {
+                // Stars
+                this.stars.forEach(star => {
+                    star.x -= star.speed * (speed * 0.1);
+                    if (star.x < 0) star.x = canvas.width;
+                });
+
+                // Mountains
+                this.mountains.forEach(m => {
+                    m.x -= speed * 0.2;
+                });
+                // Recycle mountains
+                if (this.mountains[0].x + this.mountains[0].width < 0) {
+                    let first = this.mountains.shift();
+                    first.x = this.mountains[this.mountains.length - 1].x + this.mountains[this.mountains.length - 1].width - 50;
+                    this.mountains.push(first);
+                }
+            }
+
+            draw() {
+                // Draw Stars
+                ctx.fillStyle = "#fff";
+                this.stars.forEach(star => {
+                    ctx.globalAlpha = Math.random() * 0.5 + 0.5;
+                    ctx.beginPath();
+                    ctx.arc(star.x, star.y, star.size, 0, Math.PI*2);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1;
+
+                // Draw Mountains
+                this.mountains.forEach(m => {
+                    ctx.fillStyle = m.color;
+                    ctx.beginPath();
+                    ctx.moveTo(m.x, m.y);
+                    ctx.lineTo(m.x + m.width / 2, m.y - m.height);
+                    ctx.lineTo(m.x + m.width, m.y);
+                    ctx.fill();
+                });
+            }
+        }
+
+        class Portal {
+            constructor(targetMode) {
+                this.x = canvas.width;
+                this.y = randomRange(100, canvas.height - 200);
+                this.radius = 40;
+                this.targetMode = targetMode;
+                this.markedForDeletion = false;
+                
+                // Colors
+                if (targetMode === MODES.ROBOT) this.color = "#00ff00"; // Green
+                if (targetMode === MODES.JETPACK) this.color = "#ffff00"; // Yellow
+                if (targetMode === MODES.WAVE) this.color = "#00d2ff"; // Blue
+            }
+
+            update() {
+                this.x -= speed;
+                if (this.x + this.radius < 0) this.markedForDeletion = true;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                // Pulsing effect
+                let scale = 1 + Math.sin(frames * 0.1) * 0.1;
+                ctx.scale(scale, scale);
+                
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 5;
+                ctx.stroke();
+                
+                ctx.globalAlpha = 0.3;
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                
+                // Icon inside
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = "#fff";
+                ctx.font = "20px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                let icon = "?";
+                if (this.targetMode === MODES.ROBOT) icon = "🤖";
+                if (this.targetMode === MODES.JETPACK) icon = "🚀";
+                if (this.targetMode === MODES.WAVE) icon = "⚡";
+                ctx.fillText(icon, 0, 0);
+
+                ctx.restore();
+            }
+        }
+
+        class Player {
+            constructor() {
+                this.originalHeight = 50;
+                this.width = 40;
+                this.height = this.originalHeight;
+                this.x = 100;
+                this.y = canvas.height - 150;
+                this.dy = 0;
+                this.jumpPower = 15;
+                this.gravity = 0.8;
+                this.grounded = false;
+                this.color = '#00d2ff';
+                this.trail = [];
+                this.mode = MODES.ROBOT;
+                
+                // Abilities
+                this.jumpCount = 0;
+                this.maxJumps = 2;
+                this.isSliding = false;
+                
+                // Dash
+                this.isDashing = false;
+                this.dashTime = 0;
+                this.dashDuration = 20;
+                this.energy = 100;
+                
+                // Wave Mode
+                this.waveDirection = 1; // 1 down, -1 up
+            }
+
+            draw() {
+                // Trail
+                this.trail.forEach((p, index) => {
+                    p.update();
+                    p.draw();
+                    if (p.life <= 0) this.trail.splice(index, 1);
+                });
+
+                ctx.save();
+                
+                // Glow
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = this.isDashing ? "#ff00cc" : this.color;
+                ctx.fillStyle = this.isDashing ? "#ff00cc" : this.color;
+
+                if (this.mode === MODES.ROBOT) {
+                    // Robot Shape
+                    if (this.isSliding) {
+                        ctx.fillRect(this.x, this.y + 20, this.width, this.height - 20);
+                    } else {
+                        ctx.fillRect(this.x, this.y, this.width, this.height);
+                    }
+                    // Eyes
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = "#0b0e14";
+                    let eyeY = this.isSliding ? this.y + 25 : this.y + 10;
+                    ctx.fillRect(this.x + 10, eyeY, 8, 8);
+                    ctx.fillRect(this.x + 22, eyeY, 8, 8);
+                } 
+                else if (this.mode === MODES.JETPACK) {
+                    // Ship Shape
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y + this.height/2);
+                    ctx.lineTo(this.x + this.width, this.y + this.height/2);
+                    ctx.lineTo(this.x, this.y + this.height);
+                    ctx.lineTo(this.x + 10, this.y + this.height/2);
+                    ctx.lineTo(this.x, this.y);
+                    ctx.fill();
+                    // Cockpit
+                    ctx.fillStyle = "#0b0e14";
+                    ctx.fillRect(this.x + 20, this.y + 15, 10, 10);
+                }
+                else if (this.mode === MODES.WAVE) {
+                    // Arrow Shape
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y + this.height/2); // Back center
+                    ctx.lineTo(this.x + this.width, this.y + this.height/2); // Tip
+                    ctx.lineTo(this.x, this.y); // Top back
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y + this.height/2);
+                    ctx.lineTo(this.x + this.width, this.y + this.height/2);
+                    ctx.lineTo(this.x, this.y + this.height); // Bottom back
+                    ctx.fill();
+                }
+
+                // Dash Effect Overlay
+                if (this.isDashing) {
+                    ctx.strokeStyle = "#fff";
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(this.x - 5, this.y - 5, this.width + 10, this.height + 10);
+                }
+
+                ctx.restore();
+            }
+
+            update() {
+                // --- PHYSICS BASED ON MODE ---
+                
+                if (this.mode === MODES.ROBOT) {
+                    // Standard Gravity
+                    if (this.y + this.height + this.dy < canvas.height - 50) {
+                        this.dy += this.gravity;
+                        this.grounded = false;
+                    } else {
+                        this.dy = 0;
+                        this.grounded = true;
+                        this.y = canvas.height - 50 - this.height;
+                        this.jumpCount = 0;
+                    }
+                    
+                    // Jump Logic (Instant) handled in input
+                    
+                } else if (this.mode === MODES.JETPACK) {
+                    // Flappy Bird / Jetpack Physics
+                    if (keys.jump) {
+                        this.dy -= 0.5; // Thrust up
+                        // Particles
+                        this.trail.push(new Particle(this.x, this.y + this.height, '#ffaa00', -2, 2));
+                    } else {
+                        this.dy += 0.4; // Gravity down
+                    }
+                    
+                    // Cap velocity
+                    if (this.dy > 8) this.dy = 8;
+                    if (this.dy < -8) this.dy = -8;
+
+                    this.grounded = false;
+                } else if (this.mode === MODES.WAVE) {
+                    // Wave Physics (Zig Zag)
+                    if (keys.jump) {
+                        this.dy = -8; // Go Up
+                    } else {
+                        this.dy = 8; // Go Down
+                    }
+                    this.grounded = false;
+                    
+                    // Wave Trail
+                    this.trail.push(new Particle(this.x, this.y + this.height/2, this.color, -2, 0, 3));
+                }
+
+                // Apply Velocity
+                this.y += this.dy;
+
+                // Ceiling Collision (for flying modes)
+                if (this.y < 0) {
+                    this.y = 0;
+                    this.dy = 0;
+                }
+                // Floor Collision (for flying modes)
+                if (this.mode !== MODES.ROBOT) {
+                    if (this.y + this.height > canvas.height - 50) {
+                        this.y = canvas.height - 50 - this.height;
+                        this.dy = 0;
+                        if (this.mode === MODES.WAVE) {
+                            // Wave dies on floor/ceiling usually, but let's just slide for now or bounce
+                            // For now, just slide
+                        }
+                    }
+                }
+
+                // Dash Logic (Universal)
+                if (this.isDashing) {
+                    this.dashTime--;
+                    this.dy = 0; 
+                    if (this.dashTime <= 0) this.isDashing = false;
+                    this.trail.push(new Particle(this.x, this.y + this.height/2, '#ff00cc', -5, (Math.random()-0.5)*2));
+                } else {
+                    if (this.energy < 100) this.energy += 0.5;
+                }
+
+                // Normal Trail
+                if (!this.grounded && !this.isDashing && this.mode === MODES.ROBOT) {
+                    this.trail.push(new Particle(this.x + this.width/2, this.y + this.height, 'rgba(0, 210, 255, 0.5)', 0, 0));
+                }
+
+                energyFill.style.width = `${this.energy}%`;
+            }
+
+            jumpAction() {
+                // Called on key DOWN (once)
+                if (this.mode === MODES.ROBOT) {
+                    if (this.jumpCount < this.maxJumps) {
+                        this.dy = -this.jumpPower;
+                        this.jumpCount++;
+                        this.grounded = false;
+                        for(let i=0; i<10; i++){
+                            this.trail.push(new Particle(this.x + this.width/2, this.y + this.height, '#fff'));
+                        }
+                    }
+                }
+                // Jetpack and Wave handle "holding" in update()
+            }
+
+            slide(active) {
+                this.isSliding = active;
+                if (this.mode === MODES.ROBOT && active && !this.grounded) {
+                    this.dy += 5; // Fast fall
+                }
+            }
+
+            dash() {
+                if (this.energy >= 30 && !this.isDashing) {
+                    this.isDashing = true;
+                    this.dashTime = this.dashDuration;
+                    this.energy -= 30;
+                }
+            }
+            
+            setMode(newMode) {
+                if (this.mode === newMode) return;
+                this.mode = newMode;
+                this.dy = 0;
+                // Visual flash
+                for(let i=0; i<20; i++) {
+                    this.trail.push(new Particle(this.x + this.width/2, this.y + this.height/2, '#fff', Math.random()*10-5, Math.random()*10-5, 5));
+                }
+            }
+        }
+
+        class Obstacle {
+            constructor() {
+                this.type = Math.random() > 0.7 ? 'drone' : 'block'; 
+                
+                // Adjust spawn based on mode
+                let spawnY = canvas.height - 50;
+                
+                if (player.mode === MODES.JETPACK || player.mode === MODES.WAVE) {
+                    // Spawn obstacles in the air for flying modes
+                    spawnY = randomRange(50, canvas.height - 100);
+                    this.type = 'block'; // Mostly blocks for flying
+                }
+
+                if (this.type === 'block') {
+                    this.width = 40 + Math.random() * 30;
+                    this.height = 40 + Math.random() * 40;
+                    this.y = spawnY - this.height;
+                    this.color = '#ff3366';
+                } else if (this.type === 'drone') {
+                    this.width = 50;
+                    this.height = 30;
+                    this.y = canvas.height - 130; 
+                    this.color = '#ffcc00';
+                }
+                
+                this.x = canvas.width;
+                this.markedForDeletion = false;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = this.color;
+                ctx.fillStyle = this.color;
+
+                if (this.type === 'block') {
+                    ctx.fillRect(this.x, this.y, this.width, this.height);
+                    ctx.fillStyle = "rgba(0,0,0,0.3)";
+                    ctx.fillRect(this.x + 5, this.y + 5, this.width - 10, this.height - 10);
+                } else {
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y + this.height/2);
+                    ctx.lineTo(this.x + this.width/2, this.y);
+                    ctx.lineTo(this.x + this.width, this.y + this.height/2);
+                    ctx.lineTo(this.x + this.width/2, this.y + this.height);
+                    ctx.fill();
+                    ctx.fillStyle = "#fff";
+                    ctx.fillRect(this.x - 5, this.y + 10, 5, 10);
+                }
+                ctx.restore();
+            }
+
+            update() {
+                this.x -= speed;
+                if (this.x + this.width < 0) this.markedForDeletion = true;
+            }
+        }
+
+        class Collectible {
+            constructor() {
+                this.x = canvas.width;
+                this.y = randomRange(50, canvas.height - 100);
+                this.size = 15;
+                this.markedForDeletion = false;
+                this.angle = 0;
+            }
+            
+            update() {
+                this.x -= speed;
+                this.angle += 0.1;
+                if (this.x < 0) this.markedForDeletion = true;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+                ctx.fillStyle = "#00ff88";
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = "#00ff88";
+                ctx.fillRect(-this.size/2, -this.size/2, this.size, this.size);
+                ctx.restore();
+            }
+        }
+
+        // --- INSTANCES ---
+        let player;
+        let obstacles = [];
+        let collectibles = [];
+        let portals = [];
+        let background;
+        let particles = [];
+
+        function init() {
+            player = new Player();
+            background = new Background();
+            obstacles = [];
+            collectibles = [];
+            portals = [];
+            particles = [];
+            score = 0;
+            frames = 0;
+            speed = 8;
+            scoreEl.innerText = score;
+        }
+
+        // --- GAME LOOP ---
+        function animate() {
+            if (!gameRunning) return;
+            
+            animationId = requestAnimationFrame(animate);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Background
+            background.update();
+            background.draw();
+
+            // Floor
+            ctx.fillStyle = "#0b0e14";
+            ctx.fillRect(0, canvas.height - 50, canvas.width, 50);
+            ctx.strokeStyle = "#00d2ff";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height - 50);
+            ctx.lineTo(canvas.width, canvas.height - 50);
+            ctx.stroke();
+            
+            let gridOffset = (frames * speed) % 100;
+            for(let i=0; i<canvas.width + 100; i+=100) {
+                ctx.beginPath();
+                ctx.moveTo(i - gridOffset, canvas.height - 50);
+                ctx.lineTo(i - gridOffset - 50, canvas.height);
+                ctx.globalAlpha = 0.3;
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+            }
+
+            // Player
+            player.update();
+            player.draw();
+
+            // Spawning
+            if (frames % 100 === 0) {
+                if (Math.random() > 0.5) obstacles.push(new Obstacle());
+                speed += 0.05;
+            }
+            if (frames % 150 === 0) {
+                collectibles.push(new Collectible());
+            }
+            // Spawn Portals
+            if (frames % 500 === 0 && frames > 100) {
+                // Pick a random mode different from current
+                let modes = Object.values(MODES);
+                let currentIdx = modes.indexOf(player.mode);
+                modes.splice(currentIdx, 1);
+                let nextMode = modes[Math.floor(Math.random() * modes.length)];
+                portals.push(new Portal(nextMode));
+            }
+
+            // Portals
+            portals.forEach((portal, index) => {
+                portal.update();
+                portal.draw();
+                
+                // Collision
+                let dx = player.x + player.width/2 - portal.x;
+                let dy = player.y + player.height/2 - portal.y;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+                
+                if (dist < portal.radius + player.width/2) {
+                    player.setMode(portal.targetMode);
+                    portal.markedForDeletion = true;
+                    score += 50; // Bonus for changing mode
+                    scoreEl.innerText = score;
+                }
+                
+                if (portal.markedForDeletion) portals.splice(index, 1);
+            });
+
+            // Obstacles
+            obstacles.forEach((obs, index) => {
+                obs.update();
+                obs.draw();
+
+                let playerHitbox = {
+                    x: player.x,
+                    y: player.isSliding ? player.y + 20 : player.y,
+                    width: player.width,
+                    height: player.isSliding ? player.height - 20 : player.height
+                };
+
+                if (
+                    playerHitbox.x < obs.x + obs.width &&
+                    playerHitbox.x + playerHitbox.width > obs.x &&
+                    playerHitbox.y < obs.y + obs.height &&
+                    playerHitbox.y + playerHitbox.height > obs.y
+                ) {
+                    if (player.isDashing && obs.type === 'block') {
+                        for(let i=0; i<10; i++) {
+                            particles.push(new Particle(obs.x + obs.width/2, obs.y + obs.height/2, obs.color, null, null, 5));
+                        }
+                        obs.markedForDeletion = true;
+                        score += 5;
+                        scoreEl.innerText = score;
+                    } else {
+                        gameOver();
+                    }
+                }
+
+                if (obs.markedForDeletion) obstacles.splice(index, 1);
+            });
+
+            // Collectibles
+            collectibles.forEach((col, index) => {
+                col.update();
+                col.draw();
+                
+                let dx = player.x + player.width/2 - col.x;
+                let dy = player.y + player.height/2 - col.y;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+                
+                if (dist < player.width) {
+                    col.markedForDeletion = true;
+                    score += 10;
+                    scoreEl.innerText = score;
+                    for(let i=0; i<5; i++) {
+                        particles.push(new Particle(col.x, col.y, '#00ff88'));
+                    }
+                }
+
+                if (col.markedForDeletion) collectibles.splice(index, 1);
+            });
+
+            // Global Particles
+            particles.forEach((p, index) => {
+                p.update();
+                p.draw();
+                if (p.life <= 0) particles.splice(index, 1);
+            });
+
+            frames++;
+        }
+
+        function startGame() {
+            init();
+            gameRunning = true;
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            animate();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            cancelAnimationFrame(animationId);
+            finalScoreEl.innerText = score;
+            gameOverScreen.classList.remove('hidden');
+        }
+
+        // --- CONTROLS ---
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                keys.jump = true;
+                if (gameRunning) player.jumpAction();
+            }
+            
+            if (e.code === 'ArrowDown') {
+                keys.slide = true;
+                if (gameRunning) player.slide(true);
+            }
+
+            if (e.code === 'ShiftLeft' || e.code === 'KeyZ') {
+                keys.dash = true;
+                if (gameRunning) player.dash();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                keys.jump = false;
+            }
+            if (e.code === 'ArrowDown') {
+                keys.slide = false;
+                if (gameRunning) player.slide(false);
+            }
+            if (e.code === 'ShiftLeft' || e.code === 'KeyZ') {
+                keys.dash = false;
+            }
+        });
+
+        // Touch Controls
+        let touchStartY = 0;
+        let isTouching = false;
+
+        window.addEventListener('touchstart', (e) => {
+            touchStartY = e.touches[0].clientY;
+            isTouching = true;
+            keys.jump = true; // Treat hold as jump hold
+            if (gameRunning) player.jumpAction();
+        });
+        
+        window.addEventListener('touchend', (e) => {
+            isTouching = false;
+            keys.jump = false;
+            let touchEndY = e.changedTouches[0].clientY;
+            if (!gameRunning) return;
+
+            if (touchEndY - touchStartY > 50) {
+                // Swipe Down (Slide)
+                player.slide(true);
+                setTimeout(() => player.slide(false), 500);
+            } else if (Math.abs(touchEndY - touchStartY) < 10) {
+                // Tap (Dash) if short tap? 
+                // Actually let's keep tap as jump/fly, maybe double tap for dash?
+                // For simplicity, let's add a dash button on UI for mobile later, 
+                // but for now swipe right for dash
+            }
+        });
+
+        startBtn.addEventListener('click', startGame);
+        retryBtn.addEventListener('click', startGame);
+
+    </script>
+</body>
+</html>
